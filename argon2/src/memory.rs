@@ -74,6 +74,58 @@ where
     }
 }
 
+#[allow(dead_code)]
+fn with_std<F>(inner: MemoryInner<'_>, lanes: usize, f: F)
+where
+    F: Fn(SegmentView<'_>, usize, usize) + Sync + Send,
+{
+    const WORKER_PANICED: &str = "worker must have shut down because of panic";
+    std::thread::scope(|s| {
+        // spawn worker threads
+        let mut workers = Vec::new();
+        let mut join = Vec::new();
+        for _ in 0..std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+        {
+            let (snd, rcv) = std::sync::mpsc::sync_channel(1);
+            let (backsnd, backrcv) = std::sync::mpsc::sync_channel(1);
+            s.spawn(|| {
+                let rcv = rcv;
+                let backsnd = backsnd;
+                for res in rcv {
+                    match res {
+                        None => backsnd.send(()).expect(WORKER_PANICED),
+                        Some((seg, x, y)) => f(seg, x, y),
+                    }
+                }
+            });
+            workers.push(snd);
+            join.push(backrcv);
+        }
+
+        let without_init = std::time::Instant::now();
+
+        for slice in 0..SYNC_POINTS {
+            (0..lanes).for_each(|lane| {
+                // SAFETY: `self` exclusively borrows the blocks, we sequentially process slices,
+                // and we create exactly one segment view per lane in a slice.
+                let segment = unsafe { SegmentView::new(inner, slice, lane) };
+                workers[lane]
+                    .send(Some((segment, slice, lane)))
+                    .expect(WORKER_PANICED);
+            });
+            for snd in workers.iter() {
+                snd.send(None).expect(WORKER_PANICED);
+            }
+            for hndl in join.iter() {
+                hndl.recv().expect(WORKER_PANICED);
+            }
+        }
+        println!("without init: {} micros", without_init.elapsed().as_micros());
+    });
+}
+
 /// Low-level pointer and metadata for an Argon2 memory region.
 #[derive(Clone, Copy)]
 struct MemoryInner<'a> {
