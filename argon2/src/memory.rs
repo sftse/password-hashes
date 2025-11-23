@@ -53,15 +53,24 @@ impl Memory<'_> for &mut [Block] {
         let inner = MemoryInner::new(self, lanes);
         let start = std::time::Instant::now();
 
-        for slice in 0..SYNC_POINTS {
-            (0..lanes).into_par_iter().for_each(|lane| {
-                // SAFETY: `self` exclusively borrows the blocks, we sequentially process slices,
-                // and we create exactly one segment view per lane in a slice.
-                let segment = unsafe { SegmentView::new(inner, slice, lane) };
-                f(segment, slice, lane);
-            });
-        }
+        with_rayon(inner, lanes, f);
         println!("{:?} micros", start.elapsed().as_micros());
+    }
+}
+
+#[cfg(feature = "parallel")]
+fn with_rayon<F>(inner: MemoryInner<'_>, lanes: usize, f: F)
+where
+    F: Fn(SegmentView<'_>, usize, usize) + Sync + Send,
+{
+    for slice in 0..SYNC_POINTS {
+        // pool.spawn(segment, slice, lane);
+        (0..lanes).into_par_iter().for_each(|lane| {
+            // SAFETY: `self` exclusively borrows the blocks, we sequentially process slices,
+            // and we create exactly one segment view per lane in a slice.
+            let segment = unsafe { SegmentView::new(inner, slice, lane) };
+            f(segment, slice, lane);
+        });
     }
 }
 
