@@ -53,6 +53,28 @@ impl Memory<'_> for &mut [Block] {
         let inner = MemoryInner::new(self, lanes);
         let start = std::time::Instant::now();
 
+        // without init: 155 micros
+        // 675 micros
+        // without init: 167 micros
+        // 486 micros
+        // without init: 146 micros
+        // 485 micros
+        // without init: 169 micros
+        // 529 micros
+        // without init: 168 micros
+        // 485 micros
+        // with_std(inner, lanes, f);
+
+        // 594 micros
+        // 144 micros
+        // 159 micros
+        // 168 micros
+        // 150 micros
+        // 150 micros
+        // 175 micros
+        // 153 micros
+        // 158 micros
+        // 157 micros
         with_rayon(inner, lanes, f);
         println!("{:?} micros", start.elapsed().as_micros());
     }
