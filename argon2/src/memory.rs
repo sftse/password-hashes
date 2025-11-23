@@ -51,6 +51,8 @@ impl Memory<'_> for &mut [Block] {
         F: Fn(SegmentView<'_>, usize, usize) + Sync + Send,
     {
         let inner = MemoryInner::new(self, lanes);
+        let start = std::time::Instant::now();
+
         for slice in 0..SYNC_POINTS {
             (0..lanes).into_par_iter().for_each(|lane| {
                 // SAFETY: `self` exclusively borrows the blocks, we sequentially process slices,
@@ -59,6 +61,7 @@ impl Memory<'_> for &mut [Block] {
                 f(segment, slice, lane);
             });
         }
+        println!("{:?} micros", start.elapsed().as_micros());
     }
 }
 
